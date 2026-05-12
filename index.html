@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chiết Tự & Ý Nghĩa Bộ Thủ - Giang</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .grid-bg {
+            background-image: linear-gradient(#f1f5f9 1px, transparent 1px), linear-gradient(90deg, #f1f5f9 1px, transparent 1px);
+            background-size: 50% 50%; background-position: center;
+        }
+    </style>
+</head>
+<body class="bg-indigo-50 min-h-screen flex flex-col items-center py-6 px-4">
+    <h1 class="text-2xl font-black text-indigo-900 mb-6 uppercase text-center tracking-tighter">Giải Mã Bộ Thủ Chữ Hán</h1>
+    
+    <label class="bg-white border-2 border-indigo-600 text-indigo-700 px-8 py-3 rounded-2xl cursor-pointer shadow-lg mb-6 font-bold active:scale-95 transition-all">
+        <i class="fas fa-file-excel mr-2 text-green-500"></i> NẠP TỪ VỰNG EXCEL
+        <input type="file" id="upload" accept=".xlsx" class="hidden">
+    </label>
+
+    <div id="app-container" class="w-full max-w-lg hidden">
+        <div class="bg-white rounded-[2.5rem] shadow-2xl overflow-hidden border-4 border-white">
+            <!-- Header hiển thị từ vựng -->
+            <div class="bg-indigo-600 p-6 text-center text-white">
+                <div id="pinyin-display" class="text-3xl font-black mb-1">Pinyin</div>
+                <div id="meaning-display" class="text-lg opacity-90 italic font-medium">Nghĩa tiếng Việt</div>
+            </div>
+
+            <div class="p-6">
+                <!-- Khu vực tập viết -->
+                <div id="character-container" class="flex flex-wrap justify-center gap-4 mb-8"></div>
+
+                <!-- Bảng phân tích chi tiết -->
+                <div class="space-y-4">
+                    <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest border-b pb-2 flex justify-between">
+                        <span>Chi tiết bộ thủ & ý nghĩa</span>
+                        <span id="word-count" class="text-indigo-500"></span>
+                    </h3>
+                    <div id="radical-analysis" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <!-- Nút chức năng -->
+            <div class="p-6 bg-slate-50 flex gap-4">
+                <button onclick="animateAll()" class="bg-orange-500 text-white px-6 py-3 rounded-2xl font-bold shadow-lg active:scale-90 flex-1">
+                    <i class="fas fa-magic mr-2"></i> VIẾT LẠI
+                </button>
+                <button onclick="speak()" class="bg-blue-500 text-white px-6 py-3 rounded-2xl font-bold shadow-lg active:scale-90 flex-1">
+                    <i class="fas fa-volume-up mr-2"></i> NGHE
+                </button>
+            </div>
+        </div>
+
+        <!-- Điều hướng -->
+        <div class="flex gap-4 mt-8">
+            <button onclick="prev()" class="flex-1 bg-white border-2 border-indigo-200 text-indigo-400 font-bold py-4 rounded-2xl active:scale-95 shadow-sm uppercase text-sm">Từ trước</button>
+            <button onclick="next()" class="flex-2 bg-indigo-900 text-white font-bold py-4 rounded-2xl shadow-xl active:scale-95 uppercase tracking-widest">Từ tiếp theo</button>
+        </div>
+    </div>
+
+    <script>
+        // Từ điển bộ thủ rút gọn để trang web tự tra cứu
+        const radicalDict = {
+            '水': 'Thủy (Nước)', '氵': 'Thủy (Nước)', '火': 'Hỏa (Lửa)', '灬': 'Hỏa (Lửa)',
+            '人': 'Nhân (Người)', '亻': 'Nhân (Người)', '口': 'Khẩu (Miệng)', '土': 'Thổ (Đất)',
+            '女': 'Nữ (Phụ nữ)', '子': 'Tử (Con)', '心': 'Tâm (Tim)', '忄': 'Tâm (Tim)',
+            '手': 'Thủ (Tay)', '扌': 'Thủ (Tay)', '日': 'Nhật (Mặt trời)', '月': 'Nguyệt (Mặt trăng)',
+            '木': 'Mộc (Cây)', '目': 'Mục (Mắt)', '言': 'Ngôn (Nói)', '讠': 'Ngôn (Nói)',
+            '贝': 'Bối (Tiền bạc)', '车': 'Xa (Xe)', '辶': 'Sước (Bước đi)', '耳': 'Nhĩ (Tai)',
+            '门': 'Môn (Cửa)', '足': 'Túc (Chân)', '金': 'Kim (Vàng/Kim loại)', '钅': 'Kim (Vàng)',
+            '食': 'Thực (Ăn)', '饣': 'Thực (Ăn)', '力': 'Lực (Sức mạnh)', '又': 'Hựu (Lại lần nữa)'
+        };
+
+        let words = []; let i = 0; let writers = [];
+
+        document.getElementById('upload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const data = new Uint8Array(event.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {header: 1});
+                words = json.slice(1).map(row => ({ h: row[0]?.toString(), p: row[1]?.toString(), m: row[2]?.toString() })).filter(x => x.h);
+                if(words.length > 0) {
+                    document.getElementById('app-container').classList.remove('hidden');
+                    updateUI();
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        async function updateUI() {
+            const word = words[i].h.trim();
+            document.getElementById('pinyin-display').innerText = words[i].p;
+            document.getElementById('meaning-display').innerText = words[i].m;
+            document.getElementById('word-count').innerText = `${i + 1} / ${words.length}`;
+            
+            const container = document.getElementById('character-container');
+            const analysisBox = document.getElementById('radical-analysis');
+            container.innerHTML = '';
+            analysisBox.innerHTML = '';
+            writers = [];
+
+            for (let char of word) {
+                // 1. Tạo ô vẽ chữ
+                const charBox = document.createElement('div');
+                charBox.className = "grid-bg bg-white rounded-2xl border-2 border-indigo-50 shadow-inner p-1";
+                container.appendChild(charBox);
+
+                const w = HanziWriter.create(charBox, char, {
+                    width: 130, height: 130, padding: 12, strokeAnimationSpeed: 1,
+                    delayBetweenStrokes: 200, strokeColor: '#312e81'
+                });
+                writers.push(w);
+
+                // 2. Tra cứu dữ liệu bộ thủ
+                const data = await HanziWriter.getCharacterData(char);
+                const rad = data.radical;
+                const radMeaning = radicalDict[rad] || 'Bộ thủ cơ bản';
+
+                const detailItem = document.createElement('div');
+                detailItem.className = "bg-indigo-50/50 p-4 rounded-2xl border border-indigo-100 flex items-center gap-4";
+                detailItem.innerHTML = `
+                    <div class="text-2xl font-bold text-white bg-indigo-600 w-12 h-12 flex items-center justify-center rounded-xl shadow-md">${char}</div>
+                    <div class="flex-1">
+                        <div class="text-sm font-black text-indigo-900">Bộ thủ: <span class="text-orange-600">${rad} - ${radMeaning}</span></div>
+                        <div class="text-xs text-slate-500 mt-1 font-medium">Cấu tạo từ ${data.strokes.length} nét chuẩn</div>
+                    </div>
+                    <a href="https://hvdic.thivien.net/whv/${char}" target="_blank" class="text-indigo-400 hover:text-indigo-600"><i class="fas fa-external-link-alt"></i></a>
+                `;
+                analysisBox.appendChild(detailItem);
+            }
+            animateAll();
+        }
+
+        function animateAll() {
+            writers.forEach((w, idx) => setTimeout(() => w.animateCharacter(), idx * 1600));
+        }
+
+        function next() { i = (i + 1) % words.length; updateUI(); }
+        function prev() { i = (i - 1 + words.length) % words.length; updateUI(); }
+        function speak() {
+            const msg = new SpeechSynthesisUtterance(words[i].h);
+            msg.lang = 'zh-CN';
+            window.speechSynthesis.speak(msg);
+        }
+    </script>
+</body>
+</html>
